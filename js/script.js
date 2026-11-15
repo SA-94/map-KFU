@@ -95,7 +95,7 @@ let pathsMap          = window.pathsMap || {}; // سيتم تحميله عند �
 let pathsLoading      = false; // علامة لمنع التحميل المتكرر
 let pathsLoaded       = false; // علامة لتتبع حالة التحميل
 /* غيّر هذا الرقم مع كل تحديث حتى يصل للطلاب فوراً بدل النسخة المخزّنة */
-const ASSET_VERSION   = '1.4.1';
+const ASSET_VERSION   = '1.4.2';
 let pathsScriptUrl    = 'data/agri-food/male/paths.rel.js';
 
 let datasetRegistry   = Array.isArray(window.datasetRegistry) ? window.datasetRegistry : [];
@@ -157,6 +157,7 @@ function resetMapView(){
   currentTrans = {x:0, y:0};
   setTransform();
   resizeCanvasAndRedraw();
+  setResultCard('idle');
 }
 
 function updateDatasetStatus(msg, isError = false){
@@ -442,6 +443,8 @@ function closeSidebarPanel(){
 const themeColorMeta = document.getElementById('themeColorMeta');
 function syncThemeChrome(isDark){
   if(themeColorMeta) themeColorMeta.setAttribute('content', isDark ? '#0f1513' : '#f3eee3');
+  const cs = document.getElementById('colorSchemeMeta');
+  if(cs) cs.setAttribute('content', isDark ? 'dark' : 'light');
   if(themeBtn) themeBtn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
 }
 function applyInitialTheme(){
@@ -580,9 +583,12 @@ if(window.DeviceMotionEvent){
 let lastDrawnPts = null;      // المسار المحول للعرض
 let originalPathData = null;  // المسار الأصلي من pathsMap
 
+/* دقة الكانفس ضعف دقة الشاشة: المسار يبقى حاداً بعد التكبير التلقائي (حتى ×2.2) */
+function canvasDPR(){ return Math.min(6, (window.devicePixelRatio || 1) * 2); }
+
 function resizeCanvasAndRedraw(){
   if(!mapContainer || !pathCanvas) return;
-  const DPR = window.devicePixelRatio || 1;
+  const DPR = canvasDPR();
   const W = mapContainer.clientWidth;
   const H = mapContainer.clientHeight;
   
@@ -601,6 +607,8 @@ function resizeCanvasAndRedraw(){
   if(originalPathData && originalPathData.length > 0) {
     const absPts = originalPathData.map(p => toWrapperCoords(p));
     drawPath(absPts);
+    // تغيّر حجم الخريطة (اختفى سؤال الدرج، تدوير الجوال…): نعيد التكبير على المسار ما لم يحرّكها المستخدم
+    if(autoFitActive) fitViewToPoints(absPts);
     
     // النقاط الجديدة بالمقاس الجديد؛ التقدّم محفوظ فلا تعود الحركة للبداية
     currentAnimPts = absPts;
@@ -616,7 +624,7 @@ function drawPath(pts){
   lastDrawnPts = pts.slice();
   const W = mapContainer.clientWidth;
   const H = mapContainer.clientHeight;
-  const DPR = window.devicePixelRatio || 1;
+  const DPR = canvasDPR();
   const ctx = pathCanvas.getContext('2d');
   
   ctx.clearRect(0, 0, pathCanvas.width, pathCanvas.height);
@@ -646,6 +654,7 @@ function stopAnim(){
 }
 
 function clearPath(){ 
+  autoFitActive = false;
   lastDrawnPts = null;
   originalPathData = null;  // مسح البيانات الأصلية
   currentAnimPts = null;
@@ -710,6 +719,7 @@ function syncMarkerToProgress(){
 
 function startAnim(pts) {
   if(!pts || pts.length < 2) return;
+  fitViewToPoints(pts);
   stopAnim();
   animPaused = false;
   currentAnimPts = pts;
@@ -816,6 +826,7 @@ function createStairsQuestion(){
       }
       
       showPinAt(roomCoordinates[rn]);
+      setResultCard('route', rn);
       resizeCanvasAndRedraw();
     }
     removeStairsQuestion();
@@ -947,6 +958,7 @@ function locateRoom(){
         }
         
         showPinAt(roomCoordinates[rn]);
+        setResultCard('route', rn);
         resizeCanvasAndRedraw();
         return;
       }
@@ -969,6 +981,7 @@ function locateRoom(){
         if(pin) pin.style.display='none'; 
       }
       
+      setResultCard('stairs', rn);
       // إضافة سؤال الدرج
       createStairsQuestion();
       const q = document.getElementById('stairsQuestion'); 
@@ -979,6 +992,7 @@ function locateRoom(){
     // قاعة في الدور الأول
     setMapToFloor(roomCoordinates[rn].floor === 1 ? 1 : 2);
     showPinAt(roomCoordinates[rn]);
+    setResultCard('route', rn);
 
     if(pathsMap[rn]){ 
       originalPathData = pathsMap[rn];  // حفظ البيانات الأصلية
@@ -989,6 +1003,66 @@ function locateRoom(){
       clearPath(); 
     }
   });
+}
+
+/* ---------------------------
+   بطاقة النتيجة + التكبير التلقائي على المسار (واجهة الجوال)
+   --------------------------- */
+const resultCard  = document.getElementById('resultCard');
+const resultTitle = document.getElementById('resultTitle');
+const resultSub   = document.getElementById('resultSub');
+const FLOOR_NAMES = { 1: 'الدور الأول', 2: 'الدور الثاني' };
+
+function placeLabel(rn){ return /^\d+$/.test(rn) ? `قاعة ${rn}` : rn; }
+
+/* state: idle | route | stairs */
+function setResultCard(state, rn){
+  if(!resultCard) return;
+  const room = rn ? roomCoordinates[rn] : null;
+  const floor = room ? (FLOOR_NAMES[room.floor] || '') : '';
+  resultCard.classList.remove('is-idle','is-route','is-stairs');
+  resultCard.classList.add('is-' + state);
+  const icoUse = resultCard.querySelector('.result-ico use');
+  if(state === 'route'){
+    resultTitle.textContent = placeLabel(rn);
+    resultSub.textContent = floor
+      ? `${floor} · ${room.floor === 2 ? 'من أعلى الدرج' : 'من المدخل'} حتى الباب`
+      : 'اتبع المسار حتى الباب';
+    if(icoUse) icoUse.setAttribute('href', '#i-pin');
+  } else if(state === 'stairs'){
+    resultTitle.textContent = placeLabel(rn);
+    resultSub.textContent = `${floor} · اتبع المسار إلى الدرج أولاً`;
+    if(icoUse) icoUse.setAttribute('href', '#i-stairs');
+  } else {
+    resultTitle.textContent = 'إلى أين؟';
+    resultSub.textContent = 'اكتب رقم القاعة ونرسم لك الطريق من المدخل حتى الباب.';
+    if(icoUse) icoUse.setAttribute('href', '#i-search');
+  }
+}
+
+/* يكبّر الخريطة بهدوء حتى يملأ المسار المساحة (بحد أقصى 2.2 حتى لا تتشوش) */
+const FIT_MAX_SCALE = 2.2;
+var autoFitActive = false;   // true = العرض الحالي من التكبير التلقائي (لم يلمسه المستخدم)
+function fitViewToPoints(pts){
+  if(!mapContainer || !mapWrapper || !pts || pts.length < 2) return;
+  autoFitActive = true;
+  const W = mapContainer.clientWidth, H = mapContainer.clientHeight;
+  if(!W || !H) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  pts.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
+  const pad = Math.max(24, W * 0.08);
+  const s = Math.max(1, Math.min(FIT_MAX_SCALE, W / (x1 - x0 + pad * 2), H / (y1 - y0 + pad * 2)));
+  currentScale = s;
+  currentTrans = { x: W / 2 - s * (x0 + x1) / 2, y: H / 2 - s * (y0 + y1) / 2 };
+  mapWrapper.classList.add('fit-anim');
+  setTransform();
+  clearTimeout(fitViewToPoints._t);
+  fitViewToPoints._t = setTimeout(() => mapWrapper.classList.remove('fit-anim'), 520);
+}
+/* أول ما يلمس المستخدم الخريطة (سحب/تكبير) نترك العرض له */
+if(mapContainer){
+  const userTookOver = () => { autoFitActive = false; if(mapWrapper) mapWrapper.classList.remove('fit-anim'); };
+  ['touchstart','mousedown','wheel'].forEach(ev => mapContainer.addEventListener(ev, userTookOver, { passive: true }));
 }
 
 /* ---------------------------

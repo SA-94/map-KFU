@@ -58,7 +58,6 @@ button, a, [role="button"], .doctor-item, label{
     padding-left:max(var(--pad-x, 16px), env(safe-area-inset-left));
     padding-right:max(var(--pad-x, 16px), env(safe-area-inset-right));
   }
-  .footer{ padding-bottom:max(14px, env(safe-area-inset-bottom)); }
   .sidebar{
     padding-top:max(20px, env(safe-area-inset-top));
     padding-bottom:max(20px, env(safe-area-inset-bottom));
