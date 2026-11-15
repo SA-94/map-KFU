@@ -95,7 +95,7 @@ let pathsMap          = window.pathsMap || {}; // سيتم تحميله عند �
 let pathsLoading      = false; // علامة لمنع التحميل المتكرر
 let pathsLoaded       = false; // علامة لتتبع حالة التحميل
 /* غيّر هذا الرقم مع كل تحديث حتى يصل للطلاب فوراً بدل النسخة المخزّنة */
-const ASSET_VERSION   = '1.4.2';
+const ASSET_VERSION   = '1.4.3';
 let pathsScriptUrl    = 'data/agri-food/male/paths.rel.js';
 
 let datasetRegistry   = Array.isArray(window.datasetRegistry) ? window.datasetRegistry : [];
@@ -935,6 +935,8 @@ function locateRoom(){
   }
   // اعرض المفتاح المطابق حتى يعرف المستخدم ما الذي عُثر عليه
   if(roomInput.value !== rn) roomInput.value = rn;
+  // نسكّر كيبورد الجوال حتى يبان المسار وبطاقة النتيجة
+  if(document.activeElement === roomInput) roomInput.blur();
   
   // تحميل المسارات عند الطلب (lazy-load) قبل الاستخدام
   loadPathsIfNeeded(() => {
