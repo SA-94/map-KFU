@@ -601,7 +601,7 @@ body.dark .error-message{color:#f0a593}
 }
 /* على الكمبيوتر: عمود الجوال بإطار خفيف في منتصف الشاشة */
 @media (min-width:560px){
-  body{border-inline:1px solid var(--line);box-shadow:0 0 80px rgba(58,46,24,.08)}
+  body{border-inline:1px solid var(--line)}
 }
 
 /* من يفعّل "تقليل الحركة" في نظامه */
