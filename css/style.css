@@ -500,6 +500,19 @@ body.dark .error-message{color:#f0a593}
 body.dark .schedule-error{color:#f0a593}
 .schedule-form button[type="submit"]{margin-top:8px}
 
+/* تقويم الجوال */
+.calendar-box{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:var(--r-lg);
+  background:var(--surface);border:1px solid var(--line-strong);box-shadow:var(--shadow-soft)}
+.calendar-box[hidden]{display:none}
+.calendar-head{display:flex;gap:12px;align-items:flex-start}
+.calendar-head .row-ico{width:40px;height:40px;flex-shrink:0;border-radius:12px;display:grid;place-items:center;background:var(--gold-soft);color:var(--gold-ink)}
+.calendar-head strong{display:block;font-size:15px;font-weight:700;color:var(--text)}
+.calendar-head p{font-size:13.5px;line-height:1.6;color:var(--muted)}
+.calendar-box label{margin-top:4px}
+.calendar-box input[type="date"]{direction:ltr;text-align:center;font-variant-numeric:tabular-nums;-webkit-appearance:none;appearance:none}
+.calendar-help{font-size:13.5px;line-height:1.7;color:var(--ink);padding:10px 12px;border-radius:var(--r-md);background:var(--surface-2)}
+.calendar-help[hidden]{display:none}
+
 /* قائمة الدكاترة */
 .doctor-search-input{margin:12px 0 4px}
 .doctor-list{max-height:none;flex:1;min-height:0;overflow-y:auto;margin-top:6px;display:flex;flex-direction:column;gap:0;padding:0 2px;border-top:1px solid var(--line)}

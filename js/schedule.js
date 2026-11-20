@@ -17,6 +17,10 @@
   const startEl  = document.getElementById('schStart');
   const endEl    = document.getElementById('schEnd');
   const errEl    = document.getElementById('scheduleError');
+  const calBox   = document.getElementById('calendarBox');
+  const untilEl  = document.getElementById('schUntil');
+  const icsBtn   = document.getElementById('exportIcsBtn');
+  const icsHelp  = document.getElementById('icsHelp');
   if(!modal || !form) return;
 
   /* ---------- التخزين ---------- */
@@ -86,6 +90,7 @@
   function render(){
     const list = load().sort((a, b) => a.day - b.day || toMin(a.start) - toMin(b.start));
     listEl.innerHTML = '';
+    if(calBox) calBox.hidden = !list.length;
     if(!list.length){
       const p = document.createElement('p');
       p.className = 'schedule-empty';
@@ -138,6 +143,103 @@
       listEl.appendChild(row);
     });
   }
+
+  /* ---------- تقويم الجوال (.ics) ----------
+     ملف تقويم فيه كل محاضرة كموعد يتكرر كل أسبوع حتى نهاية الفصل، مع تنبيه
+     قبلها بـ15 دقيقة. تطبيق التقويم هو اللي يرن، فيشتغل والموقع مسكّر
+     وبدون أي سيرفر. التوقيت ثابت على الرياض (+03 بلا توقيت صيفي). */
+  const ALARM_MIN = 15;
+  const ICS_DAYS = ['SU','MO','TU','WE','TH','FR','SA'];
+  const UNTIL_KEY = 'kfu.schedule.until';
+  const pad2 = n => String(n).padStart(2, '0');
+  const ymd = d => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}`;
+  const isoDate = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const utcStamp = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const icsText = t => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+
+  /* سطر ICS لا يتجاوز 75 بايت: نكسره بين الحروف (لا داخل حرف عربي) */
+  const enc = new TextEncoder();
+  function fold(line){
+    if(enc.encode(line).length <= 75) return line;
+    const out = []; let cur = '', bytes = 0;
+    for(const ch of line){
+      const b = enc.encode(ch).length;
+      if(bytes + b > (out.length ? 74 : 75)){ out.push(cur); cur = ''; bytes = 0; }
+      cur += ch; bytes += b;
+    }
+    out.push(cur);
+    return out.join('\r\n ');
+  }
+
+  function defaultUntil(){
+    const d = new Date(); d.setDate(d.getDate() + 16 * 7);
+    return isoDate(d);
+  }
+
+  function buildIcs(list, untilStr){
+    const now = new Date();
+    const [uy, um, ud] = untilStr.split('-').map(Number);
+    // آخر لحظة من يوم النهاية بتوقيت الرياض = 20:59:59 UTC
+    const untilUtc = `${uy}${pad2(um)}${pad2(ud)}T205959Z`;
+    const base = location.href.split(/[?#]/)[0];
+    const lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KFU Halls Map//Schedule//AR',
+      'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:جدولي — خريطة القاعات',
+      'BEGIN:VTIMEZONE', 'TZID:Asia/Riyadh',
+      'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0300', 'TZOFFSETTO:+0300', 'TZNAME:+03', 'END:STANDARD',
+      'END:VTIMEZONE'
+    ];
+    list.forEach(L => {
+      // أول تاريخ (من اليوم فصاعداً) يطابق يوم المحاضرة
+      const first = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      first.setDate(first.getDate() + ((L.day - first.getDay() + 7) % 7));
+      const st = L.start.replace(':', '') + '00', en = L.end.replace(':', '') + '00';
+      const place = placeLabel(L.room);
+      const url = base + '?room=' + encodeURIComponent(L.room);
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${L.id}@map-kfu`,
+        `DTSTAMP:${utcStamp(now)}`,
+        `DTSTART;TZID=Asia/Riyadh:${ymd(first)}T${st}`,
+        `DTEND;TZID=Asia/Riyadh:${ymd(first)}T${en}`,
+        `RRULE:FREQ=WEEKLY;BYDAY=${ICS_DAYS[L.day]};UNTIL=${untilUtc}`,
+        `SUMMARY:${icsText(L.course ? `${L.course} — ${place}` : `محاضرة — ${place}`)}`,
+        `LOCATION:${icsText(`${place} — كلية العلوم الزراعية والأغذية`)}`,
+        `DESCRIPTION:${icsText(`الطريق إلى ${place}: ${url}`)}`,
+        `URL:${url}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`محاضرتك في ${place} بعد ${ALARM_MIN} دقيقة`)}`,
+        `TRIGGER:-PT${ALARM_MIN}M`, 'END:VALARM',
+        'END:VEVENT'
+      );
+    });
+    lines.push('END:VCALENDAR');
+    return lines.map(fold).join('\r\n') + '\r\n';
+  }
+
+  function exportIcs(){
+    const list = load();
+    if(!list.length) return;
+    const todayStr = isoDate(new Date());
+    let until = untilEl && untilEl.value ? untilEl.value : defaultUntil();
+    if(until <= todayStr){ until = defaultUntil(); if(untilEl) untilEl.value = until; }
+    try{ localStorage.setItem(UNTIL_KEY, until); }catch(e){}
+
+    const blob = new Blob([buildIcs(list, until)], { type: 'text/calendar;charset=utf-8' });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href; a.download = 'kfu-schedule.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60 * 1000);
+    if(icsHelp) icsHelp.hidden = false;
+  }
+  window.buildScheduleIcs = buildIcs; // للفحص
+
+  if(untilEl){
+    let saved = null;
+    try{ saved = localStorage.getItem(UNTIL_KEY); }catch(e){}
+    untilEl.value = saved || defaultUntil();
+  }
+  if(icsBtn) icsBtn.addEventListener('click', exportIcs);
 
   /* ---------- الإضافة ---------- */
   function showErr(msg){ errEl.textContent = msg; errEl.style.display = msg ? 'block' : 'none'; }
