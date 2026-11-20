@@ -24,9 +24,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=1.4.3">
+  <link rel="stylesheet" href="css/style.css?v=1.5.0">
   <!-- طبقة الجوال/الآيفون: تُحمَّل أخيراً دائماً -->
-  <link rel="stylesheet" href="css/mobile.css?v=1.4.3">
+  <link rel="stylesheet" href="css/mobile.css?v=1.5.0">
 
   <!-- رموز الواجهة: تُرسم مرة وتُستعمل بـ <use> -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -45,6 +45,10 @@
     <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.6 3.8-5.6 7.5-5.6s6.6 2 7.5 5.6"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
     <symbol id="i-stairs" viewBox="0 0 24 24"><path d="M3.5 20h5v-5h5v-5h5V4.5h2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V3.5M7.5 8 12 3.5 16.5 8"/><path d="M8 11H6.5A2 2 0 0 0 4.5 13v6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H16"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
     <symbol id="i-note" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10.5H9.5l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></symbol>
   </svg>
 </head>
@@ -107,6 +111,11 @@
     </div>
 
     <div class="side-actions">
+      <button id="openScheduleModal" class="btn-primary large">
+        <span class="row-ico"><svg class="ico" aria-hidden="true"><use href="#i-cal"/></svg></span>
+        <span class="label">جدولي<small>قاعة محاضرتك الجاية بضغطة</small></span>
+        <svg class="ico chev" aria-hidden="true"><use href="#i-chev"/></svg>
+      </button>
       <button id="openDoctorModal" class="btn-primary large doctor-btn">
         <span class="row-ico"><svg class="ico" aria-hidden="true"><use href="#i-cap"/></svg></span>
         <span class="label">مكتب دكتورك<small>ابحث بالاسم أو رقم المكتب</small></span>
@@ -150,7 +159,7 @@
         <div id="creditName" class="credit-name">فهد القحطاني</div>
         <div class="credit-meta">طالب كلية العلوم الزراعية والأغذية — مطوّر واجهات إلكترونية والألعاب التفاعلية</div>
         <div class="credit-supervisor">بإشراف الأستاذ منصور البحري</div>
-        <div class="credit-badge">الإصدار 1.4.3</div>
+        <div class="credit-badge">الإصدار 1.5.0</div>
       </div>
       <div class="credit-holo"></div>
     </div>
@@ -177,7 +186,7 @@
     <div class="map-stage">
       <div id="mapContainer" class="map-container" aria-label="خريطة القاعات">
         <div id="mapWrapper" class="map-wrapper">
-          <img id="mapImage" src="assets/maps/floor-1.svg?v=1.4.3" alt="خريطة القاعات">
+          <img id="mapImage" src="assets/maps/floor-1.svg?v=1.5.0" alt="خريطة القاعات">
           <canvas id="pathCanvas" aria-hidden="true"></canvas>
           <div id="pin" aria-hidden="true" title="موقع القاعة"></div>
           <div id="animMarker" aria-hidden="true" title="مؤشر المسار"></div>
@@ -192,6 +201,8 @@
         <strong id="resultTitle">إلى أين؟</strong>
         <span id="resultSub">اكتب رقم القاعة ونرسم لك الطريق من المدخل حتى الباب.</span>
       </div>
+      <button id="nextGoBtn" class="btn-primary small next-go">وصّلني</button>
+      <button id="shareBtn" class="icon-btn share-btn" aria-label="مشاركة رابط القاعة"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg></button>
       <button id="resetBtn" class="icon-btn reset-btn" aria-label="مسح المسار"><svg class="ico" aria-hidden="true"><use href="#i-reset"/></svg></button>
     </section>
   </main>
@@ -293,6 +304,49 @@
     </div>
   </div>
 
+  <!-- جدولي: يُحفظ في جوال الطالب فقط (localStorage) — js/schedule.js -->
+  <div id="scheduleModal" class="modal" role="dialog" aria-hidden="true" aria-labelledby="scheduleTitle" aria-modal="true">
+    <div class="modal-backdrop" id="scheduleBackdrop"></div>
+    <div class="modal-card fullscreen" role="document" aria-labelledby="scheduleTitle">
+      <button id="closeSchedule" class="modal-close" data-close aria-label="إغلاق">×</button>
+      <h3 id="scheduleTitle">جدولي</h3>
+      <div class="modal-inner">
+        <p class="hint">أضف محاضراتك مرة وحدة، ونطلع لك قاعة محاضرتك الجاية تحت الخريطة. الجدول محفوظ في جوالك فقط.</p>
+
+        <div id="scheduleList" class="schedule-list"></div>
+
+        <form id="scheduleForm" class="schedule-form" novalidate>
+          <h4 class="schedule-form-title">إضافة محاضرة</h4>
+
+          <label for="schRoom">القاعة <span class="req">*</span></label>
+          <input id="schRoom" type="text" list="roomList" placeholder="رقم القاعة" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next">
+
+          <label for="schCourse">اسم المقرر (اختياري)</label>
+          <input id="schCourse" type="text" placeholder="مثال: كيمياء عامة" autocomplete="off" enterkeyhint="done">
+
+          <span class="sch-label" id="schDaysLabel">الأيام <span class="req">*</span></span>
+          <div class="day-chips" role="group" aria-labelledby="schDaysLabel">
+            <label class="day-chip"><input type="checkbox" name="schDay" value="0"><span>الأحد</span></label>
+            <label class="day-chip"><input type="checkbox" name="schDay" value="1"><span>الإثنين</span></label>
+            <label class="day-chip"><input type="checkbox" name="schDay" value="2"><span>الثلاثاء</span></label>
+            <label class="day-chip"><input type="checkbox" name="schDay" value="3"><span>الأربعاء</span></label>
+            <label class="day-chip"><input type="checkbox" name="schDay" value="4"><span>الخميس</span></label>
+          </div>
+
+          <div class="time-row">
+            <div><label for="schStart">من</label><input id="schStart" type="time" value="08:00" step="300"></div>
+            <div><label for="schEnd">إلى</label><input id="schEnd" type="time" value="09:40" step="300"></div>
+          </div>
+
+          <p id="scheduleError" class="schedule-error" role="status" aria-live="polite"></p>
+          <button type="submit" class="btn-primary">أضف للجدول</button>
+        </form>
+
+        <div class="modal-actions-end"><button id="closeScheduleBtn" class="btn-secondary" data-close>إغلاق</button></div>
+      </div>
+    </div>
+  </div>
+
   <!-- مكاتب الدكاترة -->
   <div id="doctorModal" class="modal" role="dialog" aria-hidden="true" aria-labelledby="doctorTitle" aria-modal="true">
     <div class="modal-backdrop" id="doctorBackdrop"></div>
@@ -312,11 +366,12 @@
   </div>
 
   <!-- external data + scripts (مضمّنة مرة واحدة) -->
-  <script src="js/dataset.registry.js?v=1.4.3" defer></script>
-  <script src="data/agri-food/male/rooms.js?v=1.4.3" defer></script>
+  <script src="js/dataset.registry.js?v=1.5.0" defer></script>
+  <script src="data/agri-food/male/rooms.js?v=1.5.0" defer></script>
   <!-- paths.rel.js سيتم تحميله عند الطلب (lazy-load) لتحسين الأداء -->
-  <script src="data/agri-food/male/doctors.js?v=1.4.3" defer></script>
-  <script src="js/script.js?v=1.4.3" defer></script>
+  <script src="data/agri-food/male/doctors.js?v=1.5.0" defer></script>
+  <script src="js/script.js?v=1.5.0" defer></script>
+  <script src="js/schedule.js?v=1.5.0" defer></script>
 
   <!-- ميزة العمل بدون إنترنت أُزيلت: نلغي أي عامل خدمة قديم ونمسح كاشه -->
   <script>

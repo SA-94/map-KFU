@@ -95,7 +95,7 @@ let pathsMap          = window.pathsMap || {}; // سيتم تحميله عند �
 let pathsLoading      = false; // علامة لمنع التحميل المتكرر
 let pathsLoaded       = false; // علامة لتتبع حالة التحميل
 /* غيّر هذا الرقم مع كل تحديث حتى يصل للطلاب فوراً بدل النسخة المخزّنة */
-const ASSET_VERSION   = '1.4.3';
+const ASSET_VERSION   = '1.5.0';
 let pathsScriptUrl    = 'data/agri-food/male/paths.rel.js';
 
 let datasetRegistry   = Array.isArray(window.datasetRegistry) ? window.datasetRegistry : [];
@@ -157,6 +157,7 @@ function resetMapView(){
   currentTrans = {x:0, y:0};
   setTransform();
   resizeCanvasAndRedraw();
+  setRoomInUrl(null);
   setResultCard('idle');
 }
 
@@ -937,6 +938,8 @@ function locateRoom(){
   if(roomInput.value !== rn) roomInput.value = rn;
   // نسكّر كيبورد الجوال حتى يبان المسار وبطاقة النتيجة
   if(document.activeElement === roomInput) roomInput.blur();
+  // رابط الصفحة يصير رابط القاعة نفسها (ينفع للنسخ من شريط العنوان)
+  setRoomInUrl(rn);
   
   // تحميل المسارات عند الطلب (lazy-load) قبل الاستخدام
   loadPathsIfNeeded(() => {
@@ -1022,8 +1025,9 @@ function setResultCard(state, rn){
   if(!resultCard) return;
   const room = rn ? roomCoordinates[rn] : null;
   const floor = room ? (FLOOR_NAMES[room.floor] || '') : '';
-  resultCard.classList.remove('is-idle','is-route','is-stairs');
+  resultCard.classList.remove('is-idle','is-route','is-stairs','is-next');
   resultCard.classList.add('is-' + state);
+  resultCard.dataset.room = rn || '';
   const icoUse = resultCard.querySelector('.result-ico use');
   if(state === 'route'){
     resultTitle.textContent = placeLabel(rn);
@@ -1036,9 +1040,80 @@ function setResultCard(state, rn){
     resultSub.textContent = `${floor} · اتبع المسار إلى الدرج أولاً`;
     if(icoUse) icoUse.setAttribute('href', '#i-stairs');
   } else {
+    // ما فيه مسار: إذا عند الطالب جدول نعرض محاضرته الجاية (js/schedule.js)
+    const next = (typeof window.getNextLectureView === 'function') ? window.getNextLectureView() : null;
+    if(next){
+      resultCard.classList.replace('is-idle', 'is-next');
+      resultCard.dataset.room = next.room;
+      resultTitle.textContent = placeLabel(next.room);
+      resultSub.textContent = next.sub;
+      if(icoUse) icoUse.setAttribute('href', '#i-clock');
+      return;
+    }
     resultTitle.textContent = 'إلى أين؟';
     resultSub.textContent = 'اكتب رقم القاعة ونرسم لك الطريق من المدخل حتى الباب.';
     if(icoUse) icoUse.setAttribute('href', '#i-search');
+  }
+}
+
+/* ---------------------------
+   رابط لكل قاعة: ?room=2119 يفتح الخريطة على مسارها مباشرة
+   --------------------------- */
+function roomShareUrl(rn){
+  return location.href.split(/[?#]/)[0] + '?room=' + encodeURIComponent(rn);
+}
+function setRoomInUrl(rn){
+  try{
+    const url = new URL(location.href);
+    if(rn) url.searchParams.set('room', rn); else url.searchParams.delete('room');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  }catch(e){}
+}
+function getLinkedRoom(){
+  try{
+    const v = new URLSearchParams(location.search).get('room');
+    return v && v.trim() ? v.trim().slice(0, 40) : null;
+  }catch(e){ return null; }
+}
+/* يتخطى شاشة الترحيب ويرسم المسار: الكلية المحفوظة في الجوال، وإلا الافتراضية */
+async function openLinkedRoom(room){
+  const enabled = getEnabledDatasets();
+  let saved = null;
+  try { saved = localStorage.getItem('selectedDatasetKey'); } catch(e){}
+  const ds = enabled.find(d => d.key === saved) || enabled.find(d => d.key === DEFAULT_DATASET_KEY) || enabled[0];
+  if(!ds) return;
+  if(welcomeScreen) welcomeScreen.style.display = 'none';
+  const ok = await applyDataset(ds, { resetView: true });
+  if(!ok){ if(welcomeScreen) welcomeScreen.style.display = ''; return; }
+  if(roomInput) roomInput.value = room;
+  locateRoom();
+}
+
+let tooltipTimer = null;
+function flashTooltip(msg){
+  if(!tooltip) return;
+  tooltip.textContent = msg;
+  tooltip.classList.add('show');
+  clearTimeout(tooltipTimer);
+  tooltipTimer = setTimeout(()=> tooltip.classList.remove('show'), 2200);
+}
+
+/* مشاركة: قائمة المشاركة في الجوال، وإلا نسخ الرابط */
+async function shareRoom(){
+  const rn = resultCard && resultCard.dataset.room;
+  if(!rn) return;
+  const url = roomShareUrl(rn);
+  if(navigator.share){
+    try{
+      await navigator.share({ title: 'خريطة القاعات', text: `طريق ${placeLabel(rn)} — كلية العلوم الزراعية والأغذية`, url });
+      return;
+    }catch(e){ if(e && e.name === 'AbortError') return; }
+  }
+  try{
+    await navigator.clipboard.writeText(url);
+    flashTooltip('تم نسخ رابط القاعة');
+  }catch(e){
+    window.prompt('انسخ رابط القاعة:', url);
   }
 }
 
@@ -1606,6 +1681,18 @@ window.addEventListener('load', ()=>{
   
   if(searchBtn) searchBtn.addEventListener('click', locateRoom);
   if(resetBtn) resetBtn.addEventListener('click', resetMapView);
+  const shareBtn = document.getElementById('shareBtn');
+  if(shareBtn) shareBtn.addEventListener('click', shareRoom);
+  const nextGoBtn = document.getElementById('nextGoBtn');
+  if(nextGoBtn) nextGoBtn.addEventListener('click', ()=>{
+    const rn = resultCard && resultCard.dataset.room;
+    if(!rn || !roomInput) return;
+    roomInput.value = rn;
+    locateRoom();
+  });
+
+  const linkedRoom = getLinkedRoom();
+  if(linkedRoom) openLinkedRoom(linkedRoom);
 
   if(openHomeInfo) openHomeInfo.addEventListener('click', ()=>{ 
     closeSidebarPanel();

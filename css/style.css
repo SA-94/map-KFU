@@ -342,6 +342,13 @@ body.sidebar-open::after{opacity:1}
 .result-card.is-stairs .result-ico{background:var(--gold-soft);color:var(--gold-ink)}
 .result-card.is-route .result-text strong,.result-card.is-stairs .result-text strong{animation:sheetIn .35s var(--ease-out)}
 .result-card.is-idle .reset-btn{display:none}
+/* أزرار البطاقة حسب الحالة: مشاركة مع المسار، «وصّلني» مع المحاضرة الجاية */
+.share-btn{flex-shrink:0;color:var(--ink)}
+.result-card .next-go{display:none;flex-shrink:0}
+.result-card.is-idle .share-btn,.result-card.is-next .share-btn,.result-card.is-next .reset-btn{display:none}
+.result-card.is-next .next-go{display:inline-flex}
+.result-card.is-next .result-ico{background:var(--gold-soft);color:var(--gold-ink)}
+.result-card.is-next .result-text strong{animation:sheetIn .35s var(--ease-out)}
 .reset-btn{flex-shrink:0;color:var(--muted)}
 
 /* الأزرار */
@@ -455,6 +462,42 @@ body.dark .error-message{color:#f0a593}
 .dean-facts p{padding:12px 14px;font-size:15px;border-bottom:1px solid var(--line);background:var(--surface)}
 .dean-facts p:last-child{border-bottom:0}
 .dean-facts strong{display:block;font-size:12.5px;font-weight:600;color:var(--gold-ink);margin-bottom:2px}
+
+/* جدولي */
+.schedule-list{display:flex;flex-direction:column;gap:6px}
+.schedule-empty{padding:14px;border:1px dashed var(--line-strong);border-radius:var(--r-md);color:var(--muted);font-size:14.5px;text-align:center}
+.schedule-day{font-size:12.5px;font-weight:600;color:var(--gold-ink);margin:8px 4px 0}
+.schedule-item{
+  display:flex;align-items:center;gap:8px;
+  padding:10px 10px 10px 8px;border-radius:var(--r-md);
+  background:var(--bg);border:1px solid var(--line);
+}
+.schedule-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.schedule-info strong{font-size:15px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schedule-info span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.schedule-item .btn-secondary.small{flex-shrink:0;padding:0 12px}
+.schedule-del{width:40px;height:40px;flex-shrink:0;color:var(--muted)}
+.schedule-form{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:14px;border-radius:var(--r-lg);background:var(--surface-2);border:1px solid var(--line)}
+.schedule-form-title{font-size:15px;font-weight:700;color:var(--text);margin-bottom:2px}
+.schedule-form label,.sch-label{margin-top:6px;font-size:13px;font-weight:600;color:var(--muted)}
+.schedule-form input:not([type="checkbox"]){background:var(--surface)}
+.day-chips{display:flex;flex-wrap:wrap;gap:6px}
+.day-chip{position:relative;margin:0!important}
+.day-chip input{position:absolute;opacity:0;width:1px;height:1px}
+.day-chip span{
+  display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;
+  background:var(--surface);border:1px solid var(--line-strong);color:var(--text);
+  font-size:14px;font-weight:600;cursor:pointer;user-select:none;-webkit-user-select:none;
+  transition:background-color .15s ease,color .15s ease,border-color .15s ease;
+}
+.day-chip input:checked + span{background:var(--primary-1);border-color:var(--primary-2);color:#f6f1e6}
+.day-chip input:focus-visible + span{outline:2px solid var(--gold);outline-offset:2px}
+.time-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.time-row > div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.time-row input{direction:ltr;text-align:center;font-variant-numeric:tabular-nums;-webkit-appearance:none;appearance:none}
+.schedule-error{display:none;color:var(--accent-1);font-size:14px;font-weight:500}
+body.dark .schedule-error{color:#f0a593}
+.schedule-form button[type="submit"]{margin-top:8px}
 
 /* قائمة الدكاترة */
 .doctor-search-input{margin:12px 0 4px}
