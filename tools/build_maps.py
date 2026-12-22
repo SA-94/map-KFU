@@ -226,6 +226,15 @@ AUTO_MARKS = '--auto-marks' in sys.argv
 # (محور، موضع الخط الجديد، نقطة داخل الخلية التي تصير سيباً، 'corr')
 # الدور 2: غرفة 2119 بابها في المخطط القديم في فتحة صغيرة يسار مربع دورة مياه الدكاترة
 GRID_FIX = {2: [('x', 643.5, (640.0, 482.0), 'corr')]}
+# مناطق تُجبر ممراً: بيوت الدرج وبهو المدخلين. ألوانها في المخطط القديم منقوشة فلم يتعرّف
+# عليها التصنيف، وضاعت درجات الدور الأول كلها عدا الرئيسي. (x0, y0, x1, y1)
+GRID_AREAS = {1: [(118, 140, 147, 177),    # الدرج العلوي (الجناح الشمالي من المخطط)
+                  (68, 457, 108, 511),     # درج البرج الأيسر
+                  (403, 871, 447, 899),    # الدرج الداخلي السفلي
+                  (504, 457, 521, 486),    # بهو مدخل المواقف
+                  (765, 562, 798, 586)]}   # بهو المدخل الجانبي
+# فتحات الأبواب الخارجية: يُقطع عندها الجدار الخارجي (محور ثابت، قيمته، من، إلى)
+OPENINGS = {1: [('y', 457, 506, 519), ('x', 798, 565, 583)]}
 NAMED_ICONS = {'درج': 'stairs', 'المسجد': 'mosque', 'المسرح': 'theater'}
 MARKS_FILE = os.path.join(ROOT, 'tools', 'map-marks.json')
 CACHE = os.path.join(ROOT, 'tools', '.cache')
@@ -357,6 +366,44 @@ def blobs(mask, min_area, max_area=10**9):
     return res
 
 
+def set_area(grid, X, Y, rect, label):
+    """يعطي كل خلايا المستطيل نفس المنطقة، ويضيف خطوط الشبكة الناقصة عند حدوده."""
+    X, Y = list(X), list(Y)
+    x0, y0, x1, y1 = rect
+    for L, ends, axis in ((X, (x0, x1), 1), (Y, (y0, y1), 0)):
+        for v in ends:
+            if min(abs(q - v) for q in L) < 2.0:
+                continue                         # خط موجود أصلاً عند الحد
+            k = int(np.searchsorted(L, v)) - 1
+            L.insert(k + 1, float(v))
+            grid = np.insert(grid, k, np.take(grid, k, axis=axis), axis=axis)
+    cx = [(a + b) / 2 for a, b in zip(X, X[1:])]
+    cy = [(a + b) / 2 for a, b in zip(Y, Y[1:])]
+    for j, v in enumerate(cy):
+        for i, u in enumerate(cx):
+            if x0 < u < x1 and y0 < v < y1:
+                grid[j, i] = label
+    return grid, np.array(X), np.array(Y)
+
+
+def cut_openings(segs, openings):
+    """يقطع الجدار الخارجي عند أبواب المداخل حتى يبان المدخل مفتوحاً."""
+    for axis, at, lo, hi in openings:
+        out = []
+        for a, b, c_, d_ in segs:
+            fixed, p, q = (b, a, c_) if axis == 'y' else (a, b, d_)
+            same = abs(b - d_) < 0.1 if axis == 'y' else abs(a - c_) < 0.1
+            p, q = min(p, q), max(p, q)
+            if not same or abs(fixed - at) > 3 or q <= lo or p >= hi:
+                out.append((a, b, c_, d_))
+                continue
+            for u, v in ((p, lo), (hi, q)):
+                if v - u > 0.5:
+                    out.append((u, fixed, v, fixed) if axis == 'y' else (fixed, u, fixed, v))
+        segs = out
+    return segs
+
+
 def build(floor, rooms):
     src = np.array(Image.open(os.path.join(ROOT, 'assets', 'maps', f'map-{floor}.png')).convert('RGB'))
     assert src.shape[:2] == (H, W), src.shape
@@ -473,6 +520,8 @@ def build(floor, rooms):
         ci = int(np.searchsorted(X, px_)) - 1
         cj = int(np.searchsorted(Y, py_)) - 1
         grid[cj, ci] = CORR if lab_ == 'corr' else grid[cj, ci]
+    for rect in GRID_AREAS.get(floor, []):
+        grid, X, Y = set_area(grid, X, Y, rect, CORR)
     ix = np.searchsorted(X, np.arange(W) + 0.5) - 1
     iy = np.searchsorted(Y, np.arange(H) + 0.5) - 1
     gimg = grid[iy[:, None], ix[None, :]]          # المنطقة لكل بكسل بعد التقويم
@@ -498,7 +547,7 @@ def build(floor, rooms):
         st_pts = [(b['cx'], b['cy']) for b in stairs] + \
                  [(v['x'], v['y']) for nm, v in rooms.items() if v['floor'] == floor and NAMED_ICONS.get(nm) == 'stairs']
     else:
-        st_pts = [(float(i['x']), float(i['y'])) for i in fm_icons if i.get('type') in ('stairs', 'stairsV')]
+        st_pts = []      # رموز الدرج من العلامات تكفي: لا نملأ الغرفة تحتها درجات (كانا يتراكبان)
     stairs_rooms = set()
     for sx, sy in st_pts:
         l = gimg[int(min(H - 1, max(0, sy))), int(min(W - 1, max(0, sx)))]
@@ -524,6 +573,7 @@ def build(floor, rooms):
 
     # الجدران: داخلية رفيعة وخارجية أسمك، كلها على خطوط الشبكة
     inner_w, outer_w = grid_walls(grid, X, Y, is_open)
+    outer_w = cut_openings(outer_w, OPENINGS.get(floor, []))
     def seg_path(segs):
         return ' '.join(f'M{a:.1f},{b:.1f}L{c_:.1f},{d_:.1f}' for a, b, c_, d_ in segs)
     add(f'<path d="{seg_path(inner_w)}" fill="none" stroke="{PAL["wall"]}" stroke-width="1.5" '
