@@ -91,12 +91,10 @@ const themeBtn = document.getElementById('theme-toggle');
 /* ----- خرائط/بيانات خارجية ----- */
 let roomCoordinates     = window.roomCoordinates || {};
 let doctorsData         = window.doctorsData || [];
-let pathsMap          = window.pathsMap || {}; // سيتم تحميله عند الطلب (lazy-load)
-let pathsLoading      = false; // علامة لمنع التحميل المتكرر
-let pathsLoaded       = false; // علامة لتتبع حالة التحميل
+let routes            = null;  // المداخل والدرجات والمسارات (routes.js) — تُحمَّل بعد اختيار الكلية
+let routesLoading     = null;  // وعد التحميل الجاري، حتى لا يتكرر
 /* غيّر هذا الرقم مع كل تحديث حتى يصل للطلاب فوراً بدل النسخة المخزّنة */
-const ASSET_VERSION   = '1.6.1';
-let pathsScriptUrl    = 'data/agri-food/male/paths.rel.js';
+const ASSET_VERSION   = '1.7.0';
 
 let datasetRegistry   = Array.isArray(window.datasetRegistry) ? window.datasetRegistry : [];
 let currentDataset    = null;
@@ -227,11 +225,10 @@ async function applyDataset(datasetItem, options = { resetView: true }){
     roomCoordinates = window.roomCoordinates || {};
     doctorsData = window.doctorsData || [];
 
-    pathsScriptUrl = datasetItem.files.paths || 'data/agri-food/male/paths.rel.js';
-    window.pathsMap = {};
-    pathsMap = {};
-    pathsLoaded = false;
-    pathsLoading = false;
+    routes = null;
+    routesLoading = null;
+    closedLinks.clear();
+    activeLink = null;
 
     applyImageSize(datasetItem);
     currentDataset = datasetItem;
@@ -245,6 +242,7 @@ async function applyDataset(datasetItem, options = { resetView: true }){
     }
 
     updateDatasetStatus(`النشط: ${datasetItem.collegeName} - ${datasetItem.audienceName}`);
+    loadRoutes().then(updateStartUI).catch(()=>{}); // مبكراً: زر «من المدخل…» يحتاج أسماء المداخل
     return true;
   } catch(err){
     console.error(err);
@@ -582,7 +580,7 @@ if(window.DeviceMotionEvent){
    Canvas / path drawing / anim
    --------------------------- */
 let lastDrawnPts = null;      // المسار المحول للعرض
-let originalPathData = null;  // المسار الأصلي من pathsMap
+let originalPathData = null;  // المسار المعروض بإحداثيات المخطط
 
 /* دقة الكانفس ضعف دقة الشاشة: المسار يبقى حاداً بعد التكبير التلقائي (حتى ×2.2) */
 function canvasDPR(){ return Math.min(6, (window.devicePixelRatio || 1) * 2); }
@@ -642,7 +640,16 @@ function drawPath(pts){
   ctx.beginPath();
   pts.forEach((p,i)=> i===0 ? ctx.moveTo(p.x,p.y) : ctx.lineTo(p.x,p.y));
   ctx.stroke();
-  
+
+  // نقطة البداية: دائرة بيضاء بحد أزرق حتى يعرف الطالب من وين يبدأ
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.arc(pts[0].x, pts[0].y, ctx.lineWidth * 1.1, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.lineWidth *= 0.6;
+  ctx.stroke();
+
   ctx.restore();
 }
 
@@ -800,42 +807,35 @@ function toWrapperCoords(p){
 /* ---------------------------
    Stairs question & locateRoom
    --------------------------- */
-function createStairsQuestion(){
+function createStairsQuestion(rn){
   if(document.getElementById('stairsQuestion')) return;
+  const lift = activeLink && activeLink.kind === 'lift';
   const div = document.createElement('div');
   div.id = 'stairsQuestion';
   div.className = 'stairs-question';
-  div.innerHTML = `<span>هل وصلت للدرج؟</span>
+  div.innerHTML = `<span>${lift ? 'هل وصلت للمصعد؟' : 'هل وصلت للدرج؟'}</span>
     <div style="display:flex;gap:8px;">
       <button id="stairsYes" class="btn-primary small">نعم</button>
-      <button id="stairsNo" class="btn-secondary small">لا</button>
+      <button id="stairsClosed" class="btn-secondary small">${lift ? 'متعطّل' : 'مقفل'}</button>
     </div>`;
   if(stairsSlot) stairsSlot.appendChild(div);
   document.getElementById('stairsYes').onclick = ()=>{
-    const rn = div.getAttribute('data-request-room');
-    if(rn && roomCoordinates[rn]){
-      setMapToFloor(2);
-      
-      // حفظ البيانات الأصلية للمسار
-      if(pathsMap[rn]){ 
-        originalPathData = pathsMap[rn].slice();
-        const absPts = pathsMap[rn].map(p=>toWrapperCoords(p)); 
-        drawPath(absPts); 
-        startAnim(absPts); 
-      } else {
-        clearPath();
-      }
-      
-      showPinAt(roomCoordinates[rn]);
-      setResultCard('route', rn);
-      resizeCanvasAndRedraw();
+    removeStairsQuestion();
+    showUpstairs(rn);
+  };
+  /* المخطط لا يعرف أي درج مقفل اليوم: الطالب يخبرنا ونحوّله لأقرب بديل */
+  document.getElementById('stairsClosed').onclick = ()=>{
+    if(!activeLink) return;
+    hideError();
+    closedLinks.add(activeLink.id);
+    if(!pickLink(rn)){
+      routes.links.forEach(l => { if(l.kind === activeLink.kind) closedLinks.delete(l.id); });
+      showError(lift ? 'ما فيه مصعد ثاني على الخريطة.' : 'ما فيه درج ثاني على الخريطة.');
+      return;
     }
     removeStairsQuestion();
-  };
-  /* "لا" = ما زلت في الطريق: نُبقي مسار الدرج والسؤال ظاهرين.
-     كان يمسح المسار فيضيع الطريق على من لم يصل بعد. */
-  document.getElementById('stairsNo').onclick = ()=>{
-    showError('تابع المسار حتى الدرج، ثم اضغط "نعم".');
+    guideToLink(rn);
+    flashTooltip(lift ? 'حوّلناك للمصعد الثاني' : 'حوّلناك لأقرب درج ثاني');
   };
 }
 function removeStairsQuestion(){ const el = document.getElementById('stairsQuestion'); if(el) el.remove(); }
@@ -871,48 +871,100 @@ function resolveRoomKey(raw){
   return partial[0];
 }
 
-function showError(text){ if(!errorMsg) return; errorMsg.textContent = text; errorMsg.style.display = 'block'; setTimeout(()=>{ errorMsg.style.display = 'none'; }, 3200); }
+let errorTimer = 0;   // مؤقت واحد، وإلا أخفى مؤقتُ الرسالة السابقة الرسالةَ الجديدة قبل وقتها
+function hideError(){ clearTimeout(errorTimer); if(errorMsg) errorMsg.style.display = 'none'; }
+function showError(text){ if(!errorMsg) return; hideError(); errorMsg.textContent = text; errorMsg.style.display = 'block'; errorTimer = setTimeout(hideError, 3200); }
 
-/* تحميل المسارات عند الطلب (lazy-load) لتحسين الأداء */
-function loadPathsIfNeeded(callback) {
-  const hasLoadedPaths = !!(window.pathsMap && Object.keys(window.pathsMap).length > 0);
-  // إذا كانت المسارات محمّلة بالفعل، نفّذ callback مباشرة
-  if (pathsLoaded || hasLoadedPaths) {
-    if (hasLoadedPaths && !pathsLoaded) {
-      pathsMap = window.pathsMap;
-      pathsLoaded = true;
-    }
-    callback();
-    return;
-  }
-  
-  // إذا كان التحميل جارياً، انتظر
-  if (pathsLoading) {
-    // انتظر حتى يكتمل التحميل
-    const checkLoaded = setInterval(() => {
-      if (pathsLoaded) {
-        clearInterval(checkLoaded);
-        callback();
-      }
-    }, 100);
-    return;
-  }
-  
-  // ابدأ التحميل
-  pathsLoading = true;
-  const script = document.createElement('script');
-  script.src = withVersion(pathsScriptUrl);
-  script.onload = () => {
-    pathsMap = window.pathsMap || {};
-    pathsLoaded = true;
-    pathsLoading = false;
-    callback();
-  };
-  script.onerror = () => {
-    pathsLoading = false;
-    showError('فشل تحميل بيانات المسارات');
-  };
-  document.body.appendChild(script);
+/* ---------------------------
+   المسارات: من مدخل الطالب إلى القاعة، عبر الدرج (أو المصعد) الأقرب للرحلة كاملة
+   --------------------------- */
+const START_KEY = 'kfu.start', LIFT_KEY = 'kfu.lift';
+let startId = readPref(START_KEY);              // المدخل الذي يبدأ منه الطالب
+let liftOnly = readPref(LIFT_KEY) === '1';      // «بالمصعد بدل الدرج»
+var activeLink = null;                          // الدرج/المصعد الذي وُجّه له الطالب
+const closedLinks = new Set();                  // ما قال الطالب إنه مقفل (حتى يعيد فتح الموقع)
+
+function readPref(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+function savePref(k, v){ try { localStorage.setItem(k, v); } catch(e){} }
+
+/* كلية بلا routes.js (مسارات مرسومة يدوياً): مدخل واحد ودرج واحد بنفس الصيغة */
+function routesFromPathsMap(map){
+  const f1 = {}, f2 = {};
+  Object.keys(map || {}).forEach(k => {
+    const flat = map[k].flatMap(p => [p.x, p.y]);
+    if(k === 'درج') f1['@main'] = flat;
+    ((roomCoordinates[k] || {}).floor === 2 ? f2 : f1)[k] = flat;
+  });
+  return { entrances: [{ id: 'main', name: 'المدخل' }], links: [{ id: 'main', kind: 'stairs', extra: 0 }], f1: { main: f1 }, f2: { main: f2 } };
+}
+
+function loadRoutes(){
+  if(routes) return Promise.resolve(routes);
+  if(routesLoading) return routesLoading;
+  const files = (currentDataset && currentDataset.files) || {};
+  window.routesData = null;
+  window.pathsMap = null;
+  const job = loadScriptFile(files.routes || files.paths).then(()=>{
+    if(routesLoading !== job) return routes;     // تبدّلت الكلية أثناء التحميل
+    routes = window.routesData || routesFromPathsMap(window.pathsMap);
+    if(!routes.f1[startId]) startId = routes.entrances[0].id;
+    return routes;
+  });
+  routesLoading = job;
+  job.catch(()=>{ if(routesLoading === job) routesLoading = null; });
+  return job;
+}
+
+function currentEntrance(){ return routes && routes.entrances.find(e => e.id === startId); }
+function hasLift(){ return !!routes && routes.links.some(l => l.kind === 'lift'); }
+
+function routeLength(flat){
+  let t = 0;
+  for(let i = 2; i < flat.length; i += 2) t += Math.hypot(flat[i] - flat[i-2], flat[i+1] - flat[i-1]);
+  return t;
+}
+
+/* الوصلة التي تجعل الرحلة كاملة أقصر: من المدخل إليها + منها إلى القاعة فوق */
+function pickLink(rn){
+  const kind = liftOnly && hasLift() ? 'lift' : 'stairs';
+  let best = null, bestCost = Infinity;
+  routes.links.forEach(l => {
+    if(l.kind !== kind || closedLinks.has(l.id)) return;
+    const down = routes.f1[startId]['@' + l.id], up = routes.f2[l.id] && routes.f2[l.id][rn];
+    if(!down || !up) return;
+    const cost = routeLength(down) + routeLength(up) + (l.extra || 0);
+    if(cost < bestCost){ best = l; bestCost = cost; }
+  });
+  return best;
+}
+
+function showRoute(flat){
+  if(!flat || flat.length < 4){ clearPath(); return; }
+  originalPathData = [];
+  for(let i = 0; i < flat.length; i += 2) originalPathData.push({ x: flat[i], y: flat[i+1] });
+  const absPts = originalPathData.map(p => toWrapperCoords(p));
+  drawPath(absPts);
+  startAnim(absPts);
+}
+
+/* قاعة فوق: أولاً الطريق إلى الدرج أو المصعد، ثم نسأل هل وصل */
+function guideToLink(rn){
+  setMapToFloor(1);
+  if(pin) pin.style.display = 'none';
+  activeLink = pickLink(rn);
+  if(!activeLink){ clearPath(); showError('ما لقينا طريقاً لهذي القاعة.'); return; }
+  showRoute(routes.f1[startId]['@' + activeLink.id]);
+  setResultCard('stairs', rn);
+  createStairsQuestion(rn);
+}
+
+function showUpstairs(rn){
+  if(!activeLink) activeLink = pickLink(rn);
+  setMapToFloor(2);
+  showRoute(activeLink && routes.f2[activeLink.id][rn]);
+  showPinAt(roomCoordinates[rn]);
+  setResultCard('route', rn);
+  resizeCanvasAndRedraw();
 }
 
 function locateRoom(){
@@ -931,9 +983,11 @@ function locateRoom(){
     showError('لم نجد هذا الموقع. جرّب رقم القاعة أو اسمها (مثل: المسجد).'); 
     if(pin) pin.style.display = 'none';
     if(animMarker) animMarker.style.display = 'none';
-    clearPath(); 
-    return; 
+    clearPath();
+    setResultCard('idle');   // المسار انمسح، فلا تبقى البطاقة على القاعة السابقة
+    return;
   }
+  hideError();
   // اعرض المفتاح المطابق حتى يعرف المستخدم ما الذي عُثر عليه
   if(roomInput.value !== rn) roomInput.value = rn;
   // نسكّر كيبورد الجوال حتى يبان المسار وبطاقة النتيجة
@@ -941,73 +995,18 @@ function locateRoom(){
   // رابط الصفحة يصير رابط القاعة نفسها (ينفع للنسخ من شريط العنوان)
   setRoomInUrl(rn);
   
-  // تحميل المسارات عند الطلب (lazy-load) قبل الاستخدام
-  loadPathsIfNeeded(() => {
-    const room = roomCoordinates[rn];
-
-    // إذا كانت القاعة في الدور الثاني (floor: 2)
-    if(room && room.floor === 2){
-      // التحقق إذا كنا بالفعل في خريطة الدور الثاني
-      if(currentMapFloor === 2){
-        // نحن في الدور الثاني بالفعل - اعرض القاعة مباشرة
-        setMapToFloor(2);
-        
-        // حفظ البيانات الأصلية للمسار
-        if(pathsMap[rn]){ 
-          originalPathData = pathsMap[rn].slice();
-          const absPts = pathsMap[rn].map(p=>toWrapperCoords(p)); 
-          drawPath(absPts); 
-          startAnim(absPts); 
-        } else {
-          clearPath();
-        }
-        
-        showPinAt(roomCoordinates[rn]);
-        setResultCard('route', rn);
-        resizeCanvasAndRedraw();
-        return;
-      }
-      
-      // نحن في الدور الأول - اعرض مسار الدرج
-      setMapToFloor(1);
-      
-      // حفظ البيانات الأصلية لمسار الدرج
-      if(pathsMap['درج']){ 
-        originalPathData = pathsMap['درج'].slice();
-        const absPts = pathsMap['درج'].map(p=>toWrapperCoords(p)); 
-        drawPath(absPts); 
-        startAnim(absPts); 
-        pin.style.display='none'; 
-      } else if(roomCoordinates['درج']){ 
-        clearPath();
-        showPinAt(roomCoordinates['درج']);
-      } else {
-        clearPath(); 
-        if(pin) pin.style.display='none'; 
-      }
-      
-      setResultCard('stairs', rn);
-      // إضافة سؤال الدرج
-      createStairsQuestion();
-      const q = document.getElementById('stairsQuestion'); 
-      if(q) q.setAttribute('data-request-room', rn);
+  loadRoutes().then(()=>{
+    if(roomCoordinates[rn].floor === 2){
+      // إذا كان الطالب فوق أصلاً نكمّل من الدرج الذي طلع منه
+      if(currentMapFloor === 2) showUpstairs(rn); else guideToLink(rn);
       return;
     }
-
-    // قاعة في الدور الأول
-    setMapToFloor(roomCoordinates[rn].floor === 1 ? 1 : 2);
+    activeLink = null;
+    setMapToFloor(1);
     showPinAt(roomCoordinates[rn]);
     setResultCard('route', rn);
-
-    if(pathsMap[rn]){ 
-      originalPathData = pathsMap[rn];  // حفظ البيانات الأصلية
-      const absPts = originalPathData.map(p=>toWrapperCoords(p)); 
-      drawPath(absPts); 
-      startAnim(absPts); 
-    } else { 
-      clearPath(); 
-    }
-  });
+    showRoute(routes.f1[startId][rn]);
+  }).catch(err => { console.error(err); showError('فشل تحميل بيانات المسارات. تأكد من الاتصال وحاول مرة ثانية.'); });
 }
 
 /* ---------------------------
@@ -1028,17 +1027,20 @@ function setResultCard(state, rn){
   resultCard.classList.remove('is-idle','is-route','is-stairs','is-next');
   resultCard.classList.add('is-' + state);
   resultCard.dataset.room = rn || '';
+  // «من المدخل…» لا يخصّ من صار فوق
+  resultCard.classList.toggle('is-upstairs', state === 'route' && !!room && room.floor === 2);
   const icoUse = resultCard.querySelector('.result-ico use');
   if(state === 'route'){
     resultTitle.textContent = placeLabel(rn);
-    resultSub.textContent = floor
-      ? `${floor} · ${room.floor === 2 ? 'من أعلى الدرج' : 'من المدخل'} حتى الباب`
-      : 'اتبع المسار حتى الباب';
+    const lift = activeLink && activeLink.kind === 'lift';
+    resultSub.textContent = room && room.floor === 2
+      ? `${floor} · ${lift ? 'من المصعد' : 'من الدرج'} حتى الباب`
+      : floor || 'اتبع المسار حتى الباب';
     if(icoUse) icoUse.setAttribute('href', '#i-pin');
   } else if(state === 'stairs'){
     resultTitle.textContent = placeLabel(rn);
-    resultSub.textContent = `${floor} · اتبع المسار إلى الدرج أولاً`;
-    if(icoUse) icoUse.setAttribute('href', '#i-stairs');
+    resultSub.textContent = `${floor} · ${activeLink && activeLink.kind === 'lift' ? 'المصعد' : 'الدرج'} أولاً`;
+    if(icoUse) icoUse.setAttribute('href', activeLink && activeLink.kind === 'lift' ? '#i-lift' : '#i-stairs');
   } else {
     // ما فيه مسار: إذا عند الطالب جدول نعرض محاضرته الجاية (js/schedule.js)
     const next = (typeof window.getNextLectureView === 'function') ? window.getNextLectureView() : null;
@@ -1051,7 +1053,7 @@ function setResultCard(state, rn){
       return;
     }
     resultTitle.textContent = 'إلى أين؟';
-    resultSub.textContent = 'اكتب رقم القاعة ونرسم لك الطريق من المدخل حتى الباب.';
+    resultSub.textContent = 'اكتب رقم القاعة ونرسم لك الطريق.';
     if(icoUse) icoUse.setAttribute('href', '#i-search');
   }
 }
@@ -1116,6 +1118,65 @@ async function shareRoom(){
     window.prompt('انسخ رابط القاعة:', url);
   }
 }
+
+/* ---------------------------
+   «من وين بتبدأ؟»: المدخل + المصعد بدل الدرج (تُحفظ في جوال الطالب)
+   --------------------------- */
+const startModal = document.getElementById('startModal');
+const startBtn   = document.getElementById('startBtn');
+const startList  = document.getElementById('startList');
+const liftToggle = document.getElementById('liftToggle');
+
+function updateStartUI(){
+  const e = currentEntrance();
+  if(!startBtn || !e) return;
+  const choice = routes.entrances.length > 1 || hasLift();
+  startBtn.hidden = !choice;
+  document.getElementById('startLabel').textContent = `من ${e.name}${liftOnly && hasLift() ? ' · بالمصعد' : ''}`;
+  if(liftToggle){
+    liftToggle.checked = liftOnly;
+    liftToggle.closest('.lift-row').hidden = !hasLift();
+  }
+  if(!startList) return;
+  startList.innerHTML = '';
+  routes.entrances.forEach(en => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'start-option';
+    b.setAttribute('aria-pressed', String(en.id === startId));
+    b.textContent = en.name;
+    b.addEventListener('click', ()=>{
+      startId = en.id;
+      savePref(START_KEY, startId);
+      closeModalGeneric(startModal);
+      updateStartUI();
+      redrawFromStart();
+    });
+    startList.appendChild(b);
+  });
+}
+
+/* تغيّر المدخل أو المصعد: نعيد رسم الطريق المعروض من جديد */
+function redrawFromStart(){
+  if(!resultCard || !(resultCard.classList.contains('is-route') || resultCard.classList.contains('is-stairs'))) return;
+  if(resultCard.classList.contains('is-upstairs')) return;
+  const rn = resultCard.dataset.room;
+  if(!rn || !roomInput) return;
+  roomInput.value = rn;
+  locateRoom();
+}
+
+if(startBtn) startBtn.addEventListener('click', ()=>{ updateStartUI(); openModal(startModal); });
+['startBackdrop', 'closeStart', 'closeStartBtn'].forEach(id => {
+  const el = document.getElementById(id);
+  if(el) el.addEventListener('click', ()=> closeModalGeneric(startModal));
+});
+if(liftToggle) liftToggle.addEventListener('change', ()=>{
+  liftOnly = liftToggle.checked;
+  savePref(LIFT_KEY, liftOnly ? '1' : '0');
+  updateStartUI();
+  redrawFromStart();
+});
 
 /* يكبّر الخريطة بهدوء حتى يملأ المسار المساحة (بحد أقصى 2.2 حتى لا تتشوش) */
 const FIT_MAX_SCALE = 2.2;

@@ -160,6 +160,7 @@ def grid_walls(grid, X, Y, is_open):
 
 OUT_LABEL = 1_000_001
 CORR_LABEL = 1_000_000
+STAIR_LABEL = 1_000_002
 
 
 def snap_lines(lines, size, min_gap=6):
@@ -1420,21 +1421,51 @@ NET_START = {1: (251.45, 893.35),   # مدخل المبنى (الدور الأو
              2: (518.26, 635.98)}   # أسفل الدرج الرئيسي (الدور الثاني)
 
 
-def net_paths(rooms, path_file=None):
+# ── المداخل ووصلات الأدوار (تُكتب في routes.js) ──
+# الدوران مرسومان بإزاحة مختلفة، فمكان الدرج في دور لا يطابق مكانه في الآخر:
+# لكل وصلة نقطتان مكتوبتان يدوياً، ولا تُستنتج الواحدة من الأخرى.
+ENTRANCES = [
+    dict(id='main', name='المدخل الرئيسي', at=NET_START[1]),
+    dict(id='parking', name='مدخل المواقف', at=(512.5, 460.5)),
+    dict(id='side', name='المدخل الجانبي', at=(794.5, 574.5)),
+]
+# f1: فم الدرج في الدور الأول (الاتجاه، الجدار، المحور، جهة السيب) — f2: نقطة الوصول في الدور الثاني
+# extra: مسافة إضافية تُحسب ضد الوصلة، حتى لا نترك الدرج الرئيسي من أجل فرق بسيط.
+# upper و tower عليهما لوحة EXIT في الدور الثاني وقد يكونان درج طوارئ مقفلاً: 400 تجعلهما
+# خياراً أخيراً. إذا تأكدت أنهما مفتوحان للطلاب اجعلها 40 وأعد تشغيل --routes.
+LINKS = [
+    dict(id='main', kind='stairs', extra=0, f1=('h', 632.0, 492.0, 1), f2=NET_START[2]),
+    dict(id='lower', kind='stairs', extra=40, f1=('v', 410.0, 885.0, -1), f2=(430.5, 869.5)),
+    dict(id='upper', kind='stairs', extra=400, f1=('v', 140.0, 158.0, 1), f2=(171.5, 177.5)),
+    dict(id='tower', kind='stairs', extra=400, f1=('h', 495.0, 86.0, 1), f2=(131.5, 471.5)),
+    dict(id='lift-left', kind='lift', extra=0, f1=('v', 133.0, 471.0, 1), f2=(171.5, 460.5)),
+    dict(id='lift-right', kind='lift', extra=0, f1=('v', 765.0, 631.0, -1), f2=(782.5, 621.5)),
+]
+# غير موصولة عمداً حتى تُفحص على الطبيعة: برجا الزاويتين السفليتين (يفتحان على خارج المبنى)
+# وبرج الزاوية العلوية اليمنى (درجه غير مرسوم في مخطط الدور الثاني).
+
+
+def net_paths(rooms, path_file=None, floors=(1, 2), starts=None, links=False, write=True):
     """شبكة المسارات: شجرة أقصر طريق واحدة لكل دور من نقطة البداية، تمشي في السيب فقط،
     خطوطها أفقية/عمودية وبأقل عدد لفّات. كل قاعة: منتصف السيب أمام بابها ثم الباب بزاوية قائمة.
-    كل المسارات تتشارك نفس الخطوط (شجرة واحدة) فلا تتشعب ولا تتداخل."""
+    كل المسارات تتشارك نفس الخطوط (شجرة واحدة) فلا تتشعب ولا تتداخل.
+    starts: نقطة بداية بديلة لكل دور. links: يضيف مساراً لكل درج/مصعد في الدور الأول بمفتاح '@id'.
+    write=False: يرجع النتائج بدون ما يلمس paths.rel.js."""
     import heapq
     import re
     TURN = 40.0                       # كلفة اللفّة (بكسل): يفضّل الخط المستقيم
     DIRS = ((0, 1), (1, 0), (0, -1), (-1, 0))
     N = W * H
+    START = {**NET_START, **(starts or {})}
+    landings = [('@' + L['id'], dict(floor=1, x=0.0, y=0.0, land=dict(
+        vertical=L['f1'][0] == 'v', wall=L['f1'][1], along=L['f1'][2], into=-L['f1'][3])))
+        for L in LINKS] if links else []
     path_file = path_file or os.path.join(ROOT, 'data', 'agri-food', 'male', 'paths.rel.js')
     text = open(path_file, encoding='utf-8').read()
     results, rep = {}, dict(no_door=[], unreachable=[], off_corridor=[], added=[], room_without_door=[])
     BAD = {}
 
-    for fl in (1, 2):
+    for fl in floors:
         dbg = DEBUG[fl]
         g, CORR = dbg['gimg'], dbg['CORR']
         src_old = np.array(Image.open(os.path.join(ROOT, 'assets', 'maps', f'map-{fl}.png')).convert('RGB'))
@@ -1444,7 +1475,7 @@ def net_paths(rooms, path_file=None):
         # يمشي فقط حيث السيب عرضه 5 بكسل على الأقل (لا يتسلل من شقوق رفيعة بين الغرف)
         Ml = (dt >= 2.0).ravel().tolist()
         ys, xs = np.nonzero(dt >= 2.0)
-        sx, sy = NET_START[fl]
+        sx, sy = START[fl]
         k = int(np.argmin((xs + 0.5 - sx) ** 2 + (ys + 0.5 - sy) ** 2))
         s0 = int(ys[k]) * W + int(xs[k])
         inf = float('inf')
@@ -1586,11 +1617,11 @@ def net_paths(rooms, path_file=None):
             if v_.get('floor') == fl and k_.isdigit():
                 l_ = g[int(min(H - 1, max(0, v_['y']))), int(min(W - 1, max(0, v_['x'])))]
                 multi[l_] = multi.get(l_, 0) + 1
-        for key, v in rooms.items():
+        for key, v in list(rooms.items()) + landings:
             if v.get('floor') != fl:
                 continue
             old = PATHS.get(key)
-            if not old and not key.isdigit():
+            if not old and not key.isdigit() and 'land' not in v:
                 continue
             # الأهداف: كل أبواب القاعة المطلة على السيب
             targets = []          # (حالة في الشجرة، المحور العمودي على الجدار، جدار، امتداد)
@@ -1629,6 +1660,8 @@ def net_paths(rooms, path_file=None):
                 cands = [min(dbg['doors'], key=lambda p: ((p['wall'] if p['vertical'] else p['along']) - qx_) ** 2 +
                                                        ((p['along'] if p['vertical'] else p['wall']) - qy_) ** 2)]
                 pin_target = False
+            if 'land' in v:                          # فم درج أو مصعد: نقطة معروفة، لا بحث عن باب
+                cands, pin_target = [v['land']], False
             for p in ([] if pin_target else cands):
                 vert, wall, along, out = p['vertical'], p['wall'], p['along'], -p['into']
                 m = ray(wall, along, vert, out)
@@ -1733,7 +1766,7 @@ def net_paths(rooms, path_file=None):
         dbg = DEBUG[fl]
         mx, my = (a_['x'] + b_['x']) / 2, (a_['y'] + b_['y']) / 2
         return corr_center(dbg['gimg'], dbg['CORR'], mx, my, along_x=(axis == 'x')) is None
-    for fl in (1, 2):
+    for fl in floors:
         for axis in ('x', 'y'):
             other = 'y' if axis == 'x' else 'x'
             vals = {False: [], True: []}
@@ -1782,7 +1815,7 @@ def net_paths(rooms, path_file=None):
     # ── فحص: كل مقطع داخل السيب (عدا آخر 3 بكسل عند الباب، ووصلة المدخل في أول المسار) ──
     for key, (f_, P) in results.items():
         g = DEBUG[f_]['gimg']
-        sx, sy = NET_START[f_]
+        sx, sy = START[f_]
         Q = P[1:] if (abs(P[0]['x'] - sx) < 0.6 and abs(P[0]['y'] - sy) < 0.6
                       and g[int(sy), int(sx)] != DEBUG[f_]['CORR']) else P
         bad = BAD[f_](Q)
@@ -1804,6 +1837,9 @@ def net_paths(rooms, path_file=None):
                     P[i - 1] = dict(P[i - 1], **{ax_: b_[ax_]})
                 P[i] = dict(a_, **{ax_: b_[ax_]})
         P = simplify(P)
+        if not write:
+            results[key] = (f_, P)
+            continue
         for i, q in enumerate(P):
             q['type'] = 'start' if i == 0 else ('end' if i == len(P) - 1 else 'middle')
         body = ',\n'.join(f'    {{ x: {q["x"]:.2f}, y: {q["y"]:.2f}, type: "{q["type"]}" }}' for q in P)
@@ -1811,9 +1847,82 @@ def net_paths(rooms, path_file=None):
         text, n = pat.subn(lambda m_: m_.group(1) + '[\n' + body + '\n  ]', text, count=1)
         if not n:
             text = re.sub(r'\n\};\s*$', f',\n  "{key}": [\n{body}\n  ]\n}};\n', text, count=1)
+    if not write:
+        return results, rep
     open(path_file, 'w', encoding='utf-8').write(text)
     rep['written'] = len(results)
     return rep
+
+
+def _routes_init(debug, paths):
+    DEBUG.update(debug)
+    PATHS.update(paths)
+
+
+def _routes_from(job):
+    """كل المسارات من نقطة بداية واحدة: {القاعة: [x, y, x, y, ...]} + أي مشكلة وُجدت."""
+    rooms, fl, sid, at = job
+    res, rep = net_paths(rooms, floors=(fl,), starts={fl: at}, links=(fl == 1), write=False)
+    g, CORR = DEBUG[fl]['gimg'], DEBUG[fl]['CORR']
+    problems = [f'{k}: {rep[k]}' for k in ('unreachable', 'off_corridor', 'no_door') if rep[k]]
+    want = {k for k, v in rooms.items() if v.get('floor') == fl} | ({'@' + L['id'] for L in LINKS} if fl == 1 else set())
+    if want - set(res):
+        problems.append(f'بلا مسار: {sorted(want - set(res))}')
+    out = {}
+    for key, (_, P) in res.items():
+        # المسار يبدأ من فم الدرج/الباب نفسه لا من منتصف السيب المقابل له
+        a, (sx, sy) = P[0], at
+        gap = abs(a['x'] - sx) + abs(a['y'] - sy)
+        if gap > 1.5 and min(abs(a['x'] - sx), abs(a['y'] - sy)) < 0.6:
+            n = int(gap)
+            if all(g[int(a['y'] + (sy - a['y']) * t / n), int(a['x'] + (sx - a['x']) * t / n)] == CORR for t in range(n + 1)):
+                P = [dict(x=a['x'] if abs(a['x'] - sx) < 0.6 else sx,
+                          y=a['y'] if abs(a['y'] - sy) < 0.6 else sy)] + P
+                P = simplify(P)
+        if abs(P[0]['x'] - sx) + abs(P[0]['y'] - sy) > 14:
+            problems.append(f'{key}: يبدأ بعيداً عن نقطته')
+        flat = [round(float(q[c]), 1) for q in P for c in ('x', 'y')]
+        out[key] = [int(v) if v == int(v) else v for v in flat]
+    return fl, sid, out, problems
+
+
+def write_routes(rooms, out_file=None):
+    """routes.js: مسارات جاهزة من كل مدخل (الدور الأول) ومن كل درج/مصعد (الدور الثاني).
+    الموقع يختار الوصلة التي تجعل الرحلة كاملة (الدورين معاً) أقصر."""
+    from concurrent.futures import ProcessPoolExecutor
+    out_file = out_file or os.path.join(ROOT, 'data', 'agri-food', 'male', 'routes.js')
+    jobs = [(rooms, 1, e['id'], e['at']) for e in ENTRANCES] + [(rooms, 2, L['id'], L['f2']) for L in LINKS]
+    slim = {fl: {k: DEBUG[fl][k] for k in ('gimg', 'doors', 'CORR', 'OUT')} for fl in (1, 2)}
+    for fl in (1, 2):                        # الدرج عائق: المسار يلف حوله ولا يمشي فوقه
+        g = slim[fl]['gimg'] = slim[fl]['gimg'].copy()
+        for i in MARKS[str(fl)]['icons']:
+            if i['type'] in ('stairs', 'stairsV'):
+                w_, h_ = (14, 8) if i['type'] == 'stairs' else (8, 14)
+                x_, y_ = float(i['x']), float(i['y'])
+                box = g[int(y_ - h_):int(y_ + h_), int(x_ - w_):int(x_ + w_)]
+                box[box == slim[fl]['CORR']] = STAIR_LABEL
+    routes, bad = {1: {}, 2: {}}, []
+    with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1), initializer=_routes_init,
+                             initargs=(slim, dict(PATHS))) as ex:
+        for fl, sid, out, problems in ex.map(_routes_from, jobs):
+            routes[fl][sid] = out
+            bad += [f'{fl}/{sid} {p}' for p in problems]
+    if bad:
+        raise SystemExit('routes.js لم يُكتب:\n' + '\n'.join(bad))
+    dump = lambda o: json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+    lines = ['// routes.js — ملف مولّد: python tools/build_maps.py --routes (لا تعدّله يدوياً)',
+             '// كل مسار: [x, y, x, y, ...] على إحداثيات المخطط 901×988. المفتاح @ = فم درج أو مصعد.',
+             'window.routesData = {',
+             '"entrances":' + dump([dict(id=e['id'], name=e['name']) for e in ENTRANCES]) + ',',
+             '"links":' + dump([dict(id=L['id'], kind=L['kind'], extra=L['extra']) for L in LINKS]) + ',']
+    for fl, end in ((1, ','), (2, '')):
+        lines.append(f'"f{fl}":{{')
+        lines.append(',\n'.join(f'{dump(sid)}:{dump(r)}' for sid, r in routes[fl].items()))
+        lines.append('}' + end)
+    with open(out_file, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines + ['};', '']))
+    return dict(sources=len(jobs), routes=sum(len(r) for d in routes.values() for r in d.values()),
+                kb=os.path.getsize(out_file) // 1024)
 
 
 if __name__ == '__main__':
@@ -1843,5 +1952,8 @@ if __name__ == '__main__':
     if '--net-paths' in sys.argv:
         REPORT['paths'] = net_paths(rooms)
         print('net', json.dumps(REPORT['paths'], ensure_ascii=False))
+    if '--routes' in sys.argv:
+        REPORT['routes'] = write_routes(rooms)
+        print('routes', REPORT['routes'])
     with open(os.path.join(CACHE, 'report.json'), 'w', encoding='utf-8') as f:
         json.dump(REPORT, f, ensure_ascii=False)

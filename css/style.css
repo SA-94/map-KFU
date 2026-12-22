@@ -351,6 +351,51 @@ body.sidebar-open::after{opacity:1}
 .result-card.is-next .result-ico{background:var(--gold-soft);color:var(--gold-ink)}
 .result-card.is-next .result-text strong{animation:sheetIn .35s var(--ease-out)}
 .reset-btn{flex-shrink:0;color:var(--muted)}
+/* «من المدخل…» داخل البطاقة */
+.start-btn{
+  align-self:flex-start;display:inline-flex;align-items:center;gap:6px;max-width:100%;
+  min-height:36px;margin-top:4px;padding:0 10px;border-radius:999px;
+  background:var(--surface-2);border:1px solid var(--line-strong);color:var(--ink);
+  font-size:13.5px;font-weight:600;transition:background-color .2s ease,transform .12s ease;
+}
+.start-btn[hidden],.result-card.is-next .start-btn,.result-card.is-upstairs .start-btn{display:none}
+.start-btn:active{transform:scale(.97)}
+.start-btn .ico{width:16px;height:16px;flex-shrink:0}
+.start-btn .chev{transform:rotate(-90deg);opacity:.7}
+@media (max-width:389px){.start-btn .ico:not(.chev){display:none}}
+.result-text .start-btn span{color:inherit;font-size:inherit;line-height:1.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* نافذة نقطة البداية */
+.start-list{display:flex;flex-direction:column;gap:8px}
+.start-option{
+  position:relative;min-height:54px;padding:0 16px;border-radius:var(--r-md);text-align:start;
+  background:var(--bg);border:1px solid var(--line-strong);color:var(--text);font-size:16px;font-weight:600;
+  transition:background-color .2s ease,transform .12s ease;
+}
+.start-option:active{transform:scale(.985)}
+.start-option[aria-pressed="true"]{background:var(--primary-1);border-color:var(--primary-2);color:#f6f1e6}
+.start-option[aria-pressed="true"]::after{
+  content:"";position:absolute;inset-inline-end:20px;top:50%;width:7px;height:13px;margin-top:-9px;
+  border:solid #f3dfb5;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);
+}
+.modal-card .lift-row{
+  display:flex;align-items:center;gap:12px;min-height:58px;padding:8px 16px;border-radius:var(--r-md);
+  border:1px solid var(--line);color:var(--text);font-size:15px;cursor:pointer;
+}
+.modal-card .lift-row[hidden]{display:none}
+.lift-row .ico{color:var(--ink);flex-shrink:0}
+.lift-row span{flex:1}
+.lift-row small{display:block;font-size:12.5px;font-weight:400;color:var(--muted)}
+.modal-card .lift-row input[type="checkbox"]{
+  -webkit-appearance:none;appearance:none;position:relative;flex-shrink:0;
+  width:50px;min-height:30px;height:30px;padding:0;border-radius:999px;
+  background:var(--line-strong);border:0;transition:background-color .2s ease;cursor:pointer;
+}
+.modal-card .lift-row input[type="checkbox"]::after{
+  content:"";position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .22s var(--ease-out);
+}
+.modal-card .lift-row input[type="checkbox"]:checked{background:var(--primary-1)}
+.modal-card .lift-row input[type="checkbox"]:checked::after{transform:translateX(-20px)}
 
 /* الأزرار */
 .btn-primary,.btn-secondary,.btn-copy{

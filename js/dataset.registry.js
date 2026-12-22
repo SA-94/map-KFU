@@ -26,7 +26,8 @@ const DATASET_OVERRIDES = {
     files: {
       rooms: 'data/agri-food/male/rooms.js',
       doctors: 'data/agri-food/male/doctors.js',
-      paths: 'data/agri-food/male/paths.rel.js'
+      // مولّد: python tools/build_maps.py --routes (paths.rel.js مدخل للأداة فقط)
+      routes: 'data/agri-food/male/routes.js'
     },
     maps: {
       // المخطط الجديد المرسوم كرسم متجه (tools/build_maps.py)؛
