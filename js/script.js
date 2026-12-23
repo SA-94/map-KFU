@@ -94,7 +94,7 @@ let doctorsData         = window.doctorsData || [];
 let routes            = null;  // المداخل والدرجات والمسارات (routes.js) — تُحمَّل بعد اختيار الكلية
 let routesLoading     = null;  // وعد التحميل الجاري، حتى لا يتكرر
 /* غيّر هذا الرقم مع كل تحديث حتى يصل للطلاب فوراً بدل النسخة المخزّنة */
-const ASSET_VERSION   = '1.7.0';
+const ASSET_VERSION   = '1.7.1';
 
 let datasetRegistry   = Array.isArray(window.datasetRegistry) ? window.datasetRegistry : [];
 let currentDataset    = null;
@@ -1132,7 +1132,7 @@ function updateStartUI(){
   if(!startBtn || !e) return;
   const choice = routes.entrances.length > 1 || hasLift();
   startBtn.hidden = !choice;
-  document.getElementById('startLabel').textContent = `من ${e.name}${liftOnly && hasLift() ? ' · بالمصعد' : ''}`;
+  document.getElementById('startLabel').textContent = `من ${e.name}`;
   if(liftToggle){
     liftToggle.checked = liftOnly;
     liftToggle.closest('.lift-row').hidden = !hasLift();
